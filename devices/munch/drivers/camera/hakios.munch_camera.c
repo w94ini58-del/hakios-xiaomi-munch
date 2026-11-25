@@ -1650,9 +1650,9 @@ paths_down(void)
 }
 
 /* OV64B40 wide: the sensor module names mode 2 as 4624x2608 RAW10, 30 fps. */
-#define WIDE_MODE               2
-#define WIDE_WIDTH              4624
-#define WIDE_HEIGHT             2608
+#define WIDE_MODE               1
+#define WIDE_WIDTH              4000
+#define WIDE_HEIGHT             3000
 #define WIDE_STRIDE             (((WIDE_WIDTH * 5 / 4) + 15) & ~15u)
 #define WIDE_PHY                1u
 
@@ -1865,10 +1865,10 @@ static bool
 sensor_stream_start(struct bus *bus, bool front, uint32_t stride, uint32_t height, uint32_t address)
 {
 	uint64_t length;
-	const char *name = front ? "IMX596" : "OV64B40";
+	const char *name = front ? "IMX596" : "IMX582";
 	unsigned mode_index = front ? 1 : WIDE_MODE, phy = front ? 4 : WIDE_PHY;
-	unsigned lanes = front ? 4 : 3, lane_map = front ? 0x3210 : 0x210;
-	const uint8_t *table = hakios_image_file("fw", front ? "camera-munch-imx596.tab" : "camera-munch-ov64b40.tab", &length, NULL);
+	unsigned lanes = 4, lane_map = 0x3210;
+	const uint8_t *table = hakios_image_file("fw", front ? "camera-munch-imx596.tab" : "camera-imx582.tab", &length, NULL);
 	uint32_t head[8];
 	struct wide_mode mode;
 
@@ -1877,14 +1877,14 @@ sensor_stream_start(struct bus *bus, bool front, uint32_t stride, uint32_t heigh
 		return false;
 	}
 	memcpy(head, table + 8, sizeof(head));
-	if (head[0] != 0x20 || head[4] != (front ? 0x0596 : 0x5664) || head[6] != lane_map || head[7] <= mode_index ||
+	if (head[0] != 0x20 || head[4] != (front ? 0x0596 : 0x0582) || head[6] != lane_map || head[7] <= mode_index ||
 	    head[7] > 16 || length < 40 + head[7] * sizeof(mode)) {
 		say("munch-cam: unexpected %s table header\n", name);
 		return false;
 	}
 	memcpy(&mode, table + 40 + mode_index * sizeof(mode), sizeof(mode));
 	if (((mode.width * 5 / 4 + 15) & ~15u) != stride || mode.height != height || mode.lanes != lanes ||
-	    mode.cphy != !front || mode.data_type != RAW10_DT || mode.settle > 0xffff) {
+	    mode.cphy != false || mode.data_type != RAW10_DT || mode.settle > 0xffff) {
 		say("munch-cam: unexpected %s mode\n", name);
 		return false;
 	}
@@ -1901,14 +1901,14 @@ sensor_stream_start(struct bus *bus, bool front, uint32_t stride, uint32_t heigh
 		}
 		at += 12 + count * sizeof(struct sensor_setting);
 	}
-	if (!wide_write_table(bus, at, end, "init") || !wide_write_table(bus, at, end, front ? "res1" : "res2") ||
+	if (!wide_write_table(bus, at, end, "init") || !wide_write_table(bus, at, end, "res1") ||
 	    !wide_write_table(bus, at, end, "tpgoff")) {
 		return false;
 	}
 	csid = ml_io_map(CSID_PHYS, 0x1000);
 	ife = ml_io_map(IFE_PHYS, 0x2200);
 	if (!pll0_up() || !titan_clocks_up() || !smmu_up() || !csid_reset() ||
-	    !csid_config(false, (lanes - 1) | lane_map << 4 | phy << 20 | (uint32_t)!front << 24) ||
+	    !csid_config(false, (lanes - 1) | lane_map << 4 | phy << 20) ||
 	    !ife_config(stride, height, address)) {
 		say("munch-cam: wide Titan setup failed\n");
 		goto fail;
@@ -1937,7 +1937,7 @@ sensor_stream_start(struct bus *bus, bool front, uint32_t stride, uint32_t heigh
 	wr(camcc_map + timer_cmd + 0x18, old_timer_branch | 1);
 	wr(camcc_map + timer_cmd + 0x1c, old_phy_branch | 1);
 	if (!camcc_wait(timer_cmd + 0x18, CBCR_OFF, 0, 1000) || !camcc_wait(timer_cmd + 0x1c, CBCR_OFF, 0, 1000) ||
-	    !sensor_phy_up(phy, !front, mode.settle, (uint64_t)mode.pixel_clock * 10 / lanes)) {
+	    !sensor_phy_up(phy, false, mode.settle, (uint64_t)mode.pixel_clock * 10 / lanes)) {
 		goto fail;
 	}
 	wide_tables = at;
@@ -2037,8 +2037,9 @@ static bool live_powered, live_clocks;
 /* Sunny OV64B40 CamX actuator data: CCI address 0x18, VAF L7P, DAC 180 + 400 steps. */
 #define DW9800V_ADDRESS 0x0c
 #define DW9800V_VAF_LDO 7
-#define DW9800V_MIN 180u
-#define DW9800V_MAX 580u
+#define DW9800V_MIN 48u
+#define DW9800V_MAX 768u
+#define DW9800V_INIT 240u
 static bool vaf_enabled;
 static uint32_t live_focus = HAKIOS_CAMERA_NO_FOCUS;
 
@@ -2109,12 +2110,12 @@ dw9800v_up(void)
 		goto fail;
 	}
 	wait_ms(1);
-	if (!dw9800v_write(0x02, 0x02) || !dw9800v_write(0x06, 0x00) ||
-	    !dw9800v_write(0x07, 0x73) || !dw9800v_write(0x03, DW9800V_MIN)) {
+	if (!dw9800v_write(0x02, 0x02) || !dw9800v_write(0x06, 0x80) ||
+	    !dw9800v_write(0x07, 0x08) || !dw9800v_write(0x03, DW9800V_INIT)) {
 		(void)dw9800v_write(0x02, 0x01);
 		goto fail;
 	}
-	live_focus = DW9800V_MIN;
+	live_focus = DW9800V_INIT;
 	say("munch-cam: DW9800V focus ready at %u\n", live_focus);
 	return;
 
@@ -2186,9 +2187,9 @@ hakios_munch_camera_stream_start(vm_offset_t buffer, uint64_t size, uint32_t str
 	}
 	memset(&live_power, 0, sizeof(live_power));
 	live_sensor = front ? &front_probe : &wide_probe;
-	const char *model = front ? "IMX596" : "OV64B40";
+	const char *model = front ? "IMX596" : "IMX582";
 	live_powered = sensor_power_up(live_sensor, &live_power);
-	if (!live_powered || !probe_id(&live_power.bus, 0x10, front ? 0x0016 : 0x300a, front ? 0x0596 : 0x5664, model) ||
+	if (!live_powered || !probe_id(&live_power.bus, 0x10, 0x0016, front ? 0x0596 : 0x0582, model) ||
 	    !sensor_stream_start(&live_power.bus, front, stride, height, FRAME_ADDRESSES)) {
 		goto fail;
 	}
@@ -2244,7 +2245,7 @@ hakios_munch_camera_stream_exposure(uint32_t lines, uint32_t gain, uint32_t fram
 		return false;
 	}
 	bool ok;
-	if (live_sensor == &front_probe) {
+	if (live_sensor == &front_probe || live_sensor == &wide_probe) {
 		/* IMX596 encodes gain as 1024 - 1024 / G. The media layer uses linear Q8. */
 		uint32_t code = 1024 - 262144 / gain;
 		ok = wide_write(bus, 0x0340, frame_lines >> 8) && wide_write(bus, 0x0341, frame_lines & 0xff) &&

@@ -1377,7 +1377,7 @@ protection(const struct lx_target *target, unsigned *group_cipher)
 	for (; count != 0 && end - at >= 4; count--, at += 4) {
 		passphrase |= at[0] == 0x00 && at[1] == 0x0f && at[2] == 0xac && at[3] == 2;
 	}
-	if (*group_cipher != 4) {
+	if (*group_cipher != 4 && *group_cipher != 2) {
 		return ("it ciphers frames to everybody with something other than CCMP (TKIP, for old stations), which is not done here");
 	}
 	if (!ccmp) {
@@ -1396,20 +1396,21 @@ protection(const struct lx_target *target, unsigned *group_cipher)
 static struct ieee80211_key_conf *
 key_set(struct lx_radio *radio, const uint8_t *key, unsigned index, bool pairwise, int *error)
 {
-	struct ieee80211_key_conf *conf = kzalloc(sizeof(*conf) + 16, GFP_KERNEL);
+	unsigned keylen = (!pairwise && radio->wpa.group_length == 32) ? 32 : 16;
+	struct ieee80211_key_conf *conf = kzalloc(sizeof(*conf) + keylen, GFP_KERNEL);
 
 	if (conf == NULL) {
 		*error = -ENOMEM;
 		return (NULL);
 	}
-	conf->cipher = WLAN_CIPHER_SUITE_CCMP;
+	conf->cipher = (keylen == 32) ? WLAN_CIPHER_SUITE_TKIP : WLAN_CIPHER_SUITE_CCMP;
 	conf->keyidx = (uint8_t)index;
-	conf->keylen = 16;
+	conf->keylen = (uint8_t)keylen;
 	conf->iv_len = 8;
-	conf->icv_len = 8;
+	conf->icv_len = (keylen == 32) ? 4 : 8;
 	conf->flags = pairwise ? IEEE80211_KEY_FLAG_PAIRWISE : 0;
 	conf->link_id = -1;
-	memcpy(conf->key, key, 16);
+	memcpy(conf->key, key, keylen);
 	mutex_lock(&radio->wiphy->mtx);
 	*error = radio->ops->set_key(&radio->hw, SET_KEY, radio->vif, pairwise ? radio->sta : NULL, conf);
 	mutex_unlock(&radio->wiphy->mtx);

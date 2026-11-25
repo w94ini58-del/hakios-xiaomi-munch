@@ -132,7 +132,16 @@ def mode_bits(text):
     return mode
 
 
+LING_KEEP = ("Info.plist", "Latn", "en", "zh", "Hans", "Hant", "root", "RequiredAssets_en", "RequiredAssets_zh", "RequiredAssets_root", "RequiredAssets_Hans", "RequiredAssets_Hant", "RequiredAssets_Latn")
+def is_kept_ling(path):
+    if not path.startswith("System/Library/LinguisticData/"):
+        return False
+    top = path[len("System/Library/LinguisticData/"):].split("/", 1)[0]
+    return any(top.startswith(k) for k in LING_KEEP)
+
 def wanted_file(path, size):
+    if is_kept_ling(path):
+        return True
     lproj = re.search(r'/([^/]+)\.lproj/', path)
     if lproj and lproj.group(1) not in KEEP_LANG:
         return False
@@ -184,7 +193,7 @@ def main():
             keep = wanted_file(path, size)
         elif stat.S_ISLNK(mode):
             # a symlink costs nothing: keep every one that lives where we take anything at all
-            keep = '/' not in path or path.startswith(WHOLE) and not path.startswith(SKIP_PREFIX)
+            keep = '/' not in path or is_kept_ling(path) or path.startswith(WHOLE) and not path.startswith(SKIP_PREFIX)
         else:
             # (the sound plug-ins' too: Library/Audio is skipped but for AUDIO, and without its en.lproj the
             # virtual audio device's port names came out NULL -- mediaserverd died naming the microphone)

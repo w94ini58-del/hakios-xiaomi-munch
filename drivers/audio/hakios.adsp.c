@@ -1084,13 +1084,14 @@ image_file(const char *name, uint64_t *size)
 			return data;
 		}
 	}
-	{
+	for (unsigned wait_i = 0; wait_i < 40; wait_i++) {
 		const uint8_t *data = root_file(name, size);
 
 		if (data != NULL) {
 			from_root = true;
 			return data;
 		}
+		delay_for_interval(250, NSEC_PER_MSEC);
 	}
 	printf("adsp: %u: no fw/%s in the small image nor on the root: put the phone's /vendor/firmware_mnt/image/%s into "
 	    "fw-audio/ and run SYSTEM=1 userland/build.sh (or ADSP=1, for the small image)\n", step, name, name);

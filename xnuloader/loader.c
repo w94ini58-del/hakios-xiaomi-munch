@@ -2125,7 +2125,7 @@ block_io2_probe(efi_handle h, efi_block_io *bio)
 	for (int i = 0; i < 8; i++) {
 		/* other places than the synchronous reads, so that nothing the storage kept is read again */
 		s = bio2->read_blocks_ex(bio2, bio2->media->media_id, (uint64_t)i * (64ULL << 20) / bs + 1031,
-		    &tokens[i], bs, block_buffer + 1048576 + i * 65536);
+		    &tokens[i], bs, ({ uint8_t *_b = block_buffer; __asm__("" : "+r"(_b)); _b + 1048576 + i * 65536; }));
 		if (EFI_ERROR(s)) {
 			print("ufs: probe: ReadBlocksEx %d failed %x\n", (uint64_t)i, s);
 			return;

@@ -820,6 +820,32 @@ if [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
 	done
 	# zlib where it saves room, as Apple keeps the root (a small file whole in its attribute): 5.4 GB of
 	# files in 2.5 GB, what fits into the phone's RAM beside Darwin
+	python3 -c "import os
+n = 0
+linked = 0
+for root, dirs, files in os.walk('sysroot'):
+    has_loc = any(f.endswith('.loctable') for f in files)
+    en_dir = os.path.join(root, 'en.lproj')
+    has_en = os.path.isdir(en_dir)
+    if has_loc or has_en:
+        for lp in ('zh_CN.lproj', 'zh-Hans.lproj'):
+            p = os.path.join(root, lp)
+            if not os.path.exists(p):
+                os.makedirs(p, exist_ok=True)
+                n += 1
+            if has_en:
+                for ef in os.listdir(en_dir):
+                    if has_loc and (ef.endswith('.strings') or ef.endswith('.stringsdict')):
+                        continue
+                    src = os.path.join(en_dir, ef)
+                    dst = os.path.join(p, ef)
+                    if os.path.isfile(src) and not os.path.exists(dst):
+                        try:
+                            os.link(src, dst)
+                            linked += 1
+                        except OSError:
+                            pass
+print('zh_CN: created', n, '.lproj dirs, linked', linked, 'fallback resources')"
 	python3 ../tools/apfs/mkapfs.py -z -o system.apfs System=sysroot,manifest=$DARWIN/system.manifest | tail -1
 	[ -z "$CHECK" ] || ../tools/apfs/check-image.sh system.apfs System=sysroot,manifest=$DARWIN/system.manifest
 	rm -rf sysroot

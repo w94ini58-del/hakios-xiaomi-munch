@@ -255,8 +255,8 @@ static const struct sensor_hw sensor_munch_macro = {
 	.bayer = 0, .pattern_bayer = 0, .chip = "GC02M1", .gain_unity = 16, .gain_max = 0xf8,
 };
 static const struct sensor_hw sensor_munch_wide = {
-	.name = "wide (OV64B40)", .tab = "camera-munch-ov64b40.tab", .bus_name = "CCI 0 master 0",
-	.regs = REGS_OV16, .bayer = 3, .chip = "OV64B40", .gain_unity = 0x100, .gain_max = 0x800,
+	.name = "wide (IMX582)", .tab = "camera-imx582.tab", .bus_name = "CCI 0 master 0",
+	.regs = REGS_SMIA, .bayer = 0, .chip = "IMX582", .gain_unity = 0x100, .gain_max = 0x800,
 };
 static const struct sensor_hw sensor_munch_front = {
 	.name = "front (IMX596)", .tab = "camera-munch-imx596.tab", .bus_name = "CCI 1 master 1",
@@ -4150,7 +4150,7 @@ darwin_select(unsigned index, uint32_t mode_n)
 		return false;
 	}
 	if (munch_live) {
-		mode_n = index == 2 ? 1 : 2;
+		mode_n = 1;
 		if (ctab->modes <= mode_n) {
 			return false;
 		}

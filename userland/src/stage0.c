@@ -24,10 +24,11 @@ main(int argc, char **argv, char **envp)
 		close(fd);
 	}
 	struct stat target;
-	if (stat("/storage-bootstrap", &target) == 0) {
+	const char *u_dev = (stat("/darwin-bootstrap", &target) == 0) ? "/dev/ufs_darwin" : (stat("/storage-bootstrap", &target) == 0) ? "/dev/ufs_system_image" : NULL;
+	if (u_dev != NULL) {
 		static const char outgoing[] = "/system/storage-bootstrap-old";
 		static const char switch_args[] = "/system storage-bootstrap-old";
-		if (mount("apfs", "/system", MNT_RDONLY, (void *)"/dev/ufs_system_image") != 0 ||
+		if (mount("apfs", "/system", MNT_RDONLY, (void *)u_dev) != 0 ||
 		    sysctlbyname("kern.apfs_synthetic", NULL, NULL, outgoing, sizeof(outgoing) - 1) != 0 ||
 		    sysctlbyname("kern.hakios_switch_root", NULL, NULL, switch_args, sizeof(switch_args) - 1) != 0) {
 			printf("stage0: storage root failed: %s\n", strerror(errno));

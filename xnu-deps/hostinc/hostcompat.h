@@ -68,4 +68,30 @@ static inline mode_t getmode(const void *set, mode_t omode) { (void)omode; retur
 #ifndef EFTYPE
 #define EFTYPE EINVAL
 #endif
+/* glibc before 2.38 has no strlcpy/strlcat, which XNU's SETUP host tools use. */
+#if defined(__GLIBC__) && (__GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 38))
+static inline size_t
+strlcpy(char *dst, const char *src, size_t size)
+{
+	size_t len = strlen(src);
+	if (size != 0) {
+		size_t n = len < size - 1 ? len : size - 1;
+		memcpy(dst, src, n);
+		dst[n] = '\0';
+	}
+	return len;
+}
+static inline size_t
+strlcat(char *dst, const char *src, size_t size)
+{
+	size_t d = strnlen(dst, size), s = strlen(src);
+	if (d == size) {
+		return size + s;
+	}
+	size_t n = (size - d - 1) < s ? (size - d - 1) : s;
+	memcpy(dst + d, src, n);
+	dst[d + n] = '\0';
+	return d + s;
+}
+#endif
 #endif
