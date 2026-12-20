@@ -1,0 +1,22 @@
+diff --git a/devices/munch/drivers/display/hakios.munch_panel.c b/devices/munch/drivers/display/hakios.munch_panel.c
+index 4d66465..7c1b332 100644
+--- a/devices/munch/drivers/display/hakios.munch_panel.c
++++ b/devices/munch/drivers/display/hakios.munch_panel.c
+@@ -398,7 +398,16 @@ hakios_munch_panel_power(bool on)
+ 
+ 	lck_mtx_lock(&panel_lock);
+ 	if (!usable) {
+-		error = ENXIO;
++		/*
++		 * Asked before the panel is armed (panel=2 arms it 40 s after the start): the display
++		 * server asks for the power state as soon as it starts, and an ENXIO there tells it the
++		 * panel's driver failed -- it then stopped swapping frames altogether. Answer as done and
++		 * do nothing: the panel is awake, as the boot chain left it, which is the state asked for.
++		 */
++		lck_mtx_unlock(&panel_lock);
++		say("munch-panel: %s: not yet (panel=2 arms the panel 40 s after the start), answered as done\n",
++		    on ? "awake" : "asleep");
++		return 0;
+ 	} else if (on == !asleep) {
+ 		error = 0;                              /* (as it is already) */
+ 	} else if (!on) {
