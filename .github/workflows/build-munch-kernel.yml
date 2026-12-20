@@ -48,6 +48,15 @@ jobs:
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
           echo "DSYMUTIL=$DSYM" >> "$GITHUB_ENV"
 
+      # panel=2 在启动 40 s 后才武装面板，而显示服务在它一启动就会问电源状态；
+      # 那时回 ENXIO 会被当成面板驱动失败，backboardd 从此不再提交帧（实测：swap 停在 #8，
+      # 之后整轮为 0）。改成“回 0、什么也不做”。xnu/sync-drivers.sh 会把改过的文件
+      # 同步进内核树（它只拷比树里新的）。
+      - name: panel power fix before the panel is armed
+        run: |
+          patch -p1 --forward -l < devices/munch/drivers/display/panel-power-fix.patch
+          test "$(grep -c 'answered as done' devices/munch/drivers/display/hakios.munch_panel.c)" = "1"
+
       - name: munch defconfig
         run: make munch_defconfig
 
@@ -72,6 +81,12 @@ jobs:
             else
               echo "kernel: NOT built"
             fi
+            echo
+            echo '## panel fix check'
+            echo
+            echo '```'
+            grep -c 'answered as done' devices/munch/drivers/display/hakios.munch_panel.c 2>/dev/null || echo '(patched file missing)'
+            echo '```'
             echo
             echo '## last 250 lines of the build log'
             echo
