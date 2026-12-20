@@ -48,14 +48,21 @@ jobs:
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
           echo "DSYMUTIL=$DSYM" >> "$GITHUB_ENV"
 
-      # panel=2 在启动 40 s 后才武装面板，而显示服务在它一启动就会问电源状态；
-      # 那时回 ENXIO 会被当成面板驱动失败，backboardd 从此不再提交帧（实测：swap 停在 #8，
-      # 之后整轮为 0）。改成“回 0、什么也不做”。xnu/sync-drivers.sh 会把改过的文件
-      # 同步进内核树（它只拷比树里新的）。
+      # --panel=2 在启动 40 s 后才武装面板，而显示服务在它一启动就会问电源状态；
+      # 那时回 ENXIO 会被当成面板驱动失败，backboardd 从此不再提交帧。改成“回 0、什么也不做”。
       - name: panel power fix before the panel is armed
         run: |
           patch -p1 --forward -l < devices/munch/drivers/display/panel-power-fix.patch
           test "$(grep -c 'answered as done' devices/munch/drivers/display/hakios.munch_panel.c)" = "1"
+
+      # 卡顿的根因：start_edr_server() 被排在 dispatch_get_main_queue() 上，而这段代码
+      # 跑在 dyld 的 constructor 里，main queue 根本没机会执行它（整轮日志里没有一行
+      # "munch display"）。backboardd 因此每 5 秒等不到 EDR 对端：119 次超时。
+      # 改同步调用后实测：EDR 超时 119 -> 0，帧率 0.4 -> 10 fps。
+      - name: EDR server before the first frame
+        run: |
+          patch -p1 --forward -l < userland/inject-edr.patch
+          test "$(grep -c 'start_edr_server();' userland/src/inject.c)" = "1"
 
       - name: munch defconfig
         run: make munch_defconfig
@@ -82,10 +89,11 @@ jobs:
               echo "kernel: NOT built"
             fi
             echo
-            echo '## panel fix check'
+            echo '## patches applied'
             echo
             echo '```'
-            grep -c 'answered as done' devices/munch/drivers/display/hakios.munch_panel.c 2>/dev/null || echo '(patched file missing)'
+            grep -c 'answered as done' devices/munch/drivers/display/hakios.munch_panel.c 2>/dev/null || echo 'panel: missing'
+            grep -c 'start_edr_server();' userland/src/inject.c 2>/dev/null || echo 'edr: missing'
             echo '```'
             echo
             echo '## last 250 lines of the build log'
