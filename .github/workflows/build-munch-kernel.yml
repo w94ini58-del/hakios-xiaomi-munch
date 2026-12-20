@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: build-munch-kernel
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   kernel:
@@ -38,12 +38,21 @@ jobs:
           tar -xJf /tmp/sdk.tar.xz -C $THEOS/sdks/
           ls $THEOS/toolchain/linux/iphone/bin/clang $THEOS/sdks/iPhoneOS16.5.sdk/usr/include
 
+      # XNU 的 makedefs 用 `xcrun -find dsymutil` 解析 DSYMUTIL；
+      # runner 上没有 xcrun，变量为空 -> `bash: --minimize: command not found` (Error 127)。
+      # theos 工具链里自带 dsymutil，直接导出环境变量覆盖，make 会采用（origin=environment 优先）。
+      - name: pin dsymutil from theos toolchain
+        run: |
+          DSYM=$HOME/theos/toolchain/linux/iphone/bin/dsymutil
+          $DSYM --version || true
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          echo "DSYMUTIL=$DSYM" >> "$GITHUB_ENV"
+
       - name: munch defconfig
         run: make munch_defconfig
 
       - name: kernel
         run: |
-          export THEOS=$HOME/theos
           set +e
           make kernel JOBS=4 2>&1 | tee /tmp/kbuild.log
           echo "make-kernel exit: ${PIPESTATUS[0]}"
@@ -64,10 +73,10 @@ jobs:
               echo "kernel: NOT built"
             fi
             echo
-            echo '## last 200 lines of the build log'
+            echo '## last 250 lines of the build log'
             echo
             echo '```'
-            tail -200 /tmp/kbuild.log 2>/dev/null || echo '(no log)'
+            tail -250 /tmp/kbuild.log 2>/dev/null || echo '(no log)'
             echo '```'
           } > BUILD-STATUS.md
           git config user.name github-actions
