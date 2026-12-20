@@ -1,0 +1,40 @@
+diff --git a/userland/src/inject_sb.c b/userland/src/inject_sb.c
+index 2364f50..5b8311c 100644
+--- a/userland/src/inject_sb.c
++++ b/userland/src/inject_sb.c
+@@ -2277,6 +2277,7 @@ static void
+ autolock_feed(void)
+ {
+ 	static int told = -1;
++	static int awake = -1;          /* (1: autolock=0 among the arguments, keep the panel on for a bench run) */
+ 	Class coordinator = objc_getClass("SBIdleTimerGlobalCoordinator");
+ 	id shared = coordinator != Nil && class_getClassMethod(coordinator, sel_registerName("sharedInstance")) != NULL ?
+ 	    ((id (*)(Class, SEL))objc_msgSend)(coordinator, sel_registerName("sharedInstance")) : nil;
+@@ -2291,6 +2292,27 @@ autolock_feed(void)
+ 	unsigned long held = assertions != nil ? ((unsigned long (*)(id, SEL))objc_msgSend)(assertions, sel_registerName("count")) : 0;
+ 	int seconds = mode == 1 && held == 0 && total >= 1 && total < 86400 ? (int)(total + 0.5) : 0;
+ 
++	/*
++	 * autolock=0 (a bench run): the panel stays on however long nobody touches it, so a screen that
++	 * has gone dark is never mistaken for a system that has stalled. The kernel's own timeout keeps
++	 * working, it is just told 0 (never) instead of the setting's.
++	 */
++	if (awake < 0) {
++		char args[1024] = "";
++		size_t size = sizeof(args) - 1;
++		const char *arg;
++
++		awake = 0;
++		if (sysctlbyname("kern.bootargs", args, &size, NULL, 0) == 0 && (arg = strstr(args, "autolock=0")) != NULL &&
++		    (arg == args || arg[-1] == ' ')) {
++			awake = 1;
++			say("hakios: autolock: off (autolock=0): the panel stays on\n");
++		}
++	}
++	if (awake == 1) {
++		seconds = 0;
++	}
++
+ 	if (seconds != told && sysctlbyname("kern.hakios.autolock", NULL, NULL, &seconds, sizeof(seconds)) == 0) {
+ 		say("hakios: autolock: %d s (descriptor mode %ld, total %.0f s, %lu disable assertions)\n", seconds, mode, total, held);
+ 		told = seconds;
