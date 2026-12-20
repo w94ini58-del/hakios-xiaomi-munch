@@ -1,0 +1,86 @@
+name: build-munch-kernel
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-munch-kernel.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-munch-kernel
+  cancel-in-progress: false
+
+jobs:
+  kernel:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld flex bison device-tree-compiler libssl-dev zlib1g-dev \
+            bsdextrautils perl autoconf automake libtool pkg-config libelf-dev \
+            gettext libtinfo6 xz-utils
+
+      - name: theos toolchain and iPhoneOS 16.5 SDK
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive --depth 1 https://github.com/theos/theos.git $THEOS
+          curl -sSL --retry 3 -o /tmp/tc.tar.xz https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz
+          tar -xJf /tmp/tc.tar.xz -C $THEOS/toolchain/
+          curl -sSL --retry 3 -o /tmp/sdk.tar.xz https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz
+          tar -xJf /tmp/sdk.tar.xz -C $THEOS/sdks/
+          ls $THEOS/toolchain/linux/iphone/bin/clang $THEOS/sdks/iPhoneOS16.5.sdk/usr/include
+
+      - name: munch defconfig
+        run: make munch_defconfig
+
+      - name: kernel
+        run: |
+          export THEOS=$HOME/theos
+          set +e
+          make kernel JOBS=4 2>&1 | tee /tmp/kbuild.log
+          echo "make-kernel exit: ${PIPESTATUS[0]}"
+
+      - name: status back into the repository
+        if: always()
+        run: |
+          {
+            echo "# munch kernel build"
+            echo
+            echo "run: $(date -u +%FT%TZ) on ubuntu-22.04, 4 jobs"
+            echo
+            if [ -f hakios-kernel ]; then
+              echo "kernel: $(stat -c%s hakios-kernel) bytes"
+              echo
+              echo "sha256: $(sha256sum hakios-kernel | cut -d' ' -f1)"
+            else
+              echo "kernel: NOT built"
+            fi
+            echo
+            echo '## last 200 lines of the build log'
+            echo
+            echo '```'
+            tail -200 /tmp/kbuild.log 2>/dev/null || echo '(no log)'
+            echo '```'
+          } > BUILD-STATUS.md
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add BUILD-STATUS.md
+          git commit -m "build status $(date -u +%FT%TZ)" || true
+          git push || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: munch-kernel
+          path: |
+            hakios-kernel
+            /tmp/kbuild.log
+          if-no-files-found: warn
